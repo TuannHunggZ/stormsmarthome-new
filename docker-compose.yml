@@ -19,6 +19,10 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: iotdata
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
     ports:
       - 5432:5432
     volumes:
@@ -44,6 +48,26 @@ services:
     networks:
       storm_network:
     restart: always
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.97.0
+    container_name: redis-exporter
+    hostname: redis-exporter
+    environment:
+      - REDIS_ADDR=redis://redis:6379
+    ports:
+      - 9121:9121
+    networks:
+      storm_network:
+    restart: always
+    depends_on:
+      redis:
+        condition: service_healthy
 
   zookeeper:
     image: zookeeper:3.8.5
@@ -133,6 +157,44 @@ services:
       storm_network:
     depends_on:
       - redis
+    restart: always
+
+  prometheus:
+    image: prom/prometheus
+    container_name: prometheus
+    depends_on:
+      - storm-exporter
+    volumes:
+      - ./prometheus/:/etc/prometheus/
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+    ports:
+      - 9090:9090
+    networks:
+      - storm_network
+
+  storm-exporter:
+    image: stormexporter:v1
+    container_name: storm-exporter
+    pull_policy: never
+    environment:
+      - STORM_UI_HOST=nimbus:8080
+      - PORT_EXPOSE=8082
+      - REFRESH_RATE=5
+    networks:
+      storm_network:
+    restart: always
+    depends_on:
+      - nimbus
+
+  grafana-renderer:
+    image: grafana/grafana-image-renderer:latest
+    container_name: grafana-renderer
+    hostname: grafana-renderer
+    environment:
+      - AUTH_TOKEN=admin123
+    networks:
+      storm_network:
     restart: always
 
 networks:
